@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="manifest" href="manifest.json" />
+  <title>JARVIS Mobile</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: #000000; color: #e6f6ff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    .app { display: flex; flex-direction: column; height: 100dvh; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; background: #02050c; border-bottom: 1px solid #0d2a4a;
+      flex-shrink: 0;
+    }
+    .brand { font-weight: 800; letter-spacing: 3px; color: #00e5ff; font-size: 16px; }
+    .badge {
+      font-size: 10px; font-weight: 800; padding: 3px 9px; border-radius: 99px;
+      border: 1px solid #0284c7; background: #03192c; color: #38bdf8;
+    }
+    .badge.online { border-color: #059669; background: #022019; color: #19f5ab; }
+    .badge.busy { border-color: #d97706; background: #211402; color: #fbbf24; }
+    .badge.err { border-color: #ff3b5c; background: #26050e; color: #ff5c77; }
+    .page { display: none; flex: 1; overflow-y: auto; padding: 12px; flex-direction: column; gap: 10px; }
+    .page.active { display: flex; }
+
+    /* Chat */
+    .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; }
+    .bubble {
+      max-width: 86%; padding: 10px 12px; border-radius: 12px; font-size: 14px;
+      line-height: 1.4; white-space: pre-wrap; word-wrap: break-word;
+    }
+    .bubble.user { align-self: flex-end; background: #041e36; border: 1px solid #00c8ff; }
+    .bubble.bot { align-self: flex-start; background: #050c18; border: 1px solid #12355c; }
+    .meta { font-size: 10px; color: #38bdf8; font-weight: 700; margin-bottom: 4px; letter-spacing: 0.5px; }
+    .composer {
+      display: flex; gap: 6px; padding: 8px 10px; background: #02050c;
+      border-top: 1px solid #0d2a4a; flex-shrink: 0;
+    }
+    input, textarea, select {
+      background: #02060f; color: #e6f6ff; border: 1px solid #123052;
+      border-radius: 8px; padding: 9px 10px; font-size: 14px; outline: none; width: 100%;
+    }
+    input:focus, textarea:focus, select:focus { border-color: #00e5ff; }
+    button {
+      background: #061326; color: #cdeaff; border: 1px solid #123a63;
+      border-radius: 8px; padding: 9px 12px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    button.primary { background: #032d4a; border-color: #00e5ff; color: #e8fbff; }
+    button.danger { background: #360410; border-color: #ff3b5c; color: #ffccd5; }
+    button:disabled { opacity: 0.45; }
+
+    /* Voice HUD */
+    .voice-stage {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #031528 0%, #000000 72%);
+      border: 1px solid #0e4a78; border-radius: 14px; padding: 14px; gap: 10px;
+    }
+    canvas#coreCanvas { width: 240px; height: 240px; }
+    .voice-state { color: #00e5ff; font-size: 12px; font-weight: 800; letter-spacing: 2px; }
+    .transcript {
+      min-height: 44px; text-align: center; font-size: 14px; color: #e6f6ff;
+      padding: 6px 10px; max-width: 95%;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+
+    /* Cards */
+    .card {
+      background: #030814; border: 1px solid #0e385c; border-radius: 10px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .label { font-size: 11px; color: #38bdf8; font-weight: 700; letter-spacing: 1px; }
+    .hint { font-size: 11px; color: #7c97b5; line-height: 1.4; }
+    .mem-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px; background: #02050c; border: 1px solid #0f2c4d; border-radius: 8px; font-size: 13px;
+    }
+
+    /* Bottom Nav */
+    .nav {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      background: #02050c; border-top: 1px solid #0d2a4a; flex-shrink: 0;
+    }
+    .nav button {
+      border: none; border-radius: 0; background: transparent; padding: 10px 4px;
+      font-size: 11px; color: #6484a6;
+    }
+    .nav button.active { color: #00e5ff; border-top: 2px solid #00e5ff; background: #041326; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">JARVIS</div>
+    <div class="row">
+      <span id="statusBadge" class="badge">AUTO</span>
+      <button id="stopBtn" class="danger" style="padding:5px 9px;font-size:11px;">STOP</button>
+    </div>
+  </div>
+
+  <!-- CHAT PAGE -->
+  <div id="pageChat" class="page active">
+    <div id="messages" class="messages"></div>
+    <div class="composer">
+      <button id="openVoiceBtn" class="primary" style="padding:0 11px;">Mic</button>
+      <input id="chatInput" type="text" placeholder="Hindi, Hinglish ya English me likhein..." />
+      <button id="sendBtn" class="primary">Send</button>
+    </div>
+  </div>
+
+  <!-- VOICE HUD PAGE -->
+  <div id="pageVoice" class="page">
+    <div class="voice-stage">
+      <div class="row">
+        <button id="modeOrbBtn" class="primary" style="font-size:11px;">Core Sphere</button>
+        <button id="modeAvatarBtn" style="font-size:11px;">2D Avatar</button>
+      </div>
+      <canvas id="coreCanvas" width="260" height="260"></canvas>
+      <div id="voiceState" class="voice-state">READY</div>
+      <div id="transcript" class="transcript">Tap 'Start Mic' and speak in English / Hinglish.</div>
+      <div class="row">
+        <button id="micToggleBtn" class="primary">Start Mic</button>
+        <button id="sendVoiceBtn" disabled>Send</button>
+        <button id="backChatBtn">Chat</button>
+      </div>
+      <div class="hint" style="text-align:center;">
+        30 sec tak voice na aane par automatically Chat par wapas aa jayega.
+      </div>
+    </div>
+  </div>
+
+  <!-- MEMORY PAGE -->
+  <div id="pageMemory" class="page">
+    <div class="card">
+      <div class="label">PERSISTENT LOCAL MEMORY</div>
+      <div class="hint">Sirf safe preferences/facts save karein. Passwords, API keys &amp; OTP automatically blocked hain.</div>
+      <div class="row">
+        <input id="memInput" type="text" placeholder="e.g. Mujhe short Hinglish jawab pasand hain" />
+        <button id="addMemBtn" class="primary">Save</button>
+      </div>
+    </div>
+    <div id="memList" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+
+  <!-- SETTINGS PAGE -->
+  <div id="pageSettings" class="page">
+    <div class="card">
+      <div class="label">CONNECTION SETTINGS</div>
+      <div class="hint">
+        Beginner/Family mode: Cloudflare Worker Proxy URL + Access Code daalein (no API key needed!).
+        Ya apni Gemini / OpenRouter key use karein. Key sirf is phone ke local storage me rehti hai.
+      </div>
+      <label class="label">Mode</label>
+      <select id="providerSelect">
+        <option value="gemini">Google Gemini (Native AQ./AIza)</option>
+        <option value="proxy">JARVIS Cloud Proxy (Zero API Key for Users)</option>
+        <option value="openrouter">OpenRouter (Free Models)</option>
+      </select>
+      <label class="label">Base URL (Proxy / Custom)</label>
+      <input id="baseUrlInput" type="text" placeholder="https://jarvis-proxy.yourname.workers.dev/v1" />
+      <label class="label">Model Name</label>
+      <input id="modelInput" type="text" value="gemini-2.5-flash" />
+      <label class="label">API Key / Access Code</label>
+      <input id="apiKeyInput" type="password" placeholder="Paste key or access code" />
+      <div class="row">
+        <button id="saveCfgBtn" class="primary" style="flex:1;">Save Settings</button>
+        <button id="ttsToggleBtn">TTS: ON</button>
+      </div>
+      <div id="cfgStatus" class="hint"></div>
+    </div>
+    <div class="card">
+      <div class="label">OFFLINE FALLBACK</div>
+      <div class="hint">
+        Internet band hone par bhi ye commands kaam karti hain: <b>time kya hua</b>, <b>aaj ki date</b>,
+        <b>25 * 4 + 12</b>, aur <b>Namaste</b>.
+      </div>
+    </div>
+  </div>
+
+  <div class="nav">
+    <button data-tab="Chat" class="active">Chat</button>
+    <button data-tab="Voice">Voice</button>
+    <button data-tab="Memory">Memory</button>
+    <button data-tab="Settings">Settings</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const SECRET_RE = /(AQ\.[A-Za-z0-9._\-]{8,}|AIza[A-Za-z0-9_\-]{12,}|sk-[A-Za-z0-9_\-]{10,}|password\s*[:=]|otp\s*[:=])/i;
+  const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+  let history = load("jarvis_hist", []);
+  let memories = load("jarvis_mem", []);
+  let cfg = load("jarvis_cfg", { provider: "gemini", baseUrl: "", model: "gemini-2.5-flash", apiKey: "", tts: true });
+  let abortCtrl = null;
+  let recognition = null;
+  let listening = false;
+  let silenceTimer = null;
+  let voiceMode = "orb"; // orb | avatar
+  let voiceState = "ready";
+  let lastTranscript = "";
+  let animPhase = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const badge = $("statusBadge");
+
+  function setBadge(text, cls = "") {
+    badge.textContent = text;
+    badge.className = "badge " + cls;
+  }
+
+  function switchTab(name) {
+    ["Chat", "Voice", "Memory", "Settings"].forEach((t) => {
+      $("page" + t).classList.toggle("active", t === name);
+      document.querySelector(`.nav button[data-tab="${t}"]`).classList.toggle("active", t === name);
+    });
+    if (name !== "Voice") stopMic();
+    if (name === "Memory") renderMemories();
+  }
+
+  document.querySelectorAll(".nav button").forEach((b) =>
+    b.addEventListener("click", () => switchTab(b.dataset.tab))
+  );
+  $("openVoiceBtn").addEventListener("click", () => { switchTab("Voice"); startMic(); });
+  $("backChatBtn").addEventListener("click", () => switchTab("Chat"));
+
+  function addBubble(role, text, meta = "") {
+    const div = document.createElement("div");
+    div.className = "bubble " + (role === "user" ? "user" : "bot");
+    if (meta) {
+      const m = document.createElement("div");
+      m.className = "meta";
+      m.textContent = meta;
+      div.appendChild(m);
+    }
+    const span = document.createElement("div");
+    span.textContent = text;
+    div.appendChild(span);
+    $("messages").appendChild(div);
+    $("messages").scrollTop = $("messages").scrollHeight;
+  }
+
+  function renderHistory() {
+    $("messages").innerHTML = "";
+    if (history.length === 0) {
+      addBubble("bot", "Namaste! Main JARVIS Mobile hoon.\nInternet ON hone par AI reply dunga, aur offline me clock, math & greetings!", "JARVIS · READY");
+      return;
+    }
+    history.slice(-30).forEach((m) => addBubble(m.role, m.text, m.meta || ""));
+  }
+
+  function speak(text) {
+    if (!cfg.tts || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.slice(0, 400));
+      u.lang = "en-IN";
+      u.onstart = () => { voiceState = "speaking"; setBadge("SPEAKING", "online"); };
+      u.onend = () => { voiceState = "ready"; setBadge("READY"); };
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  function tryOfflineReply(text) {
+    const low = text.toLowerCase().trim().replace(/[?!.,]/g, "");
+    if (/^[\d\s+\-*/%.()]+$/.test(low) && /[+\-*/%]/.test(low)) {
+      try {
+        const res = Function(`"use strict"; return (${low});`)();
+        if (Number.isFinite(res)) return { text: `[LOCAL CALCULATOR]\n${low} = ${res}`, meta: "LOCAL · OFFLINE" };
+      } catch {}
+    }
+    if (low.includes("time kya") || low.includes("what time") || low.includes("kitne baje")) {
+      return { text: `[LOCAL CLOCK]\nAbhi time: ${new Date().toLocaleTimeString()}`, meta: "LOCAL · OFFLINE" };
+    }
+    if (low.includes("date") || low.includes("tarikh")) {
+      return { text: `[LOCAL CLOCK]\nAaj ki date: ${new Date().toDateString()}`, meta: "LOCAL · OFFLINE" };
+    }
+    if (["hi", "hello", "namaste", "hey", "namaste jarvis"].includes(low)) {
+      return { text: "Namaste! Main JARVIS Mobile hoon. Kaise madad karoon?", meta: "LOCAL · OFFLINE" };
+    }
+    return null;
+  }
+
+  async function sendMessage(raw) {
+    const text = (raw || "").trim();
+    if (!text) return;
+    history.push({ role: "user", text, meta: "YOU" });
+    save("jarvis_hist", history.slice(-40));
+    addBubble("user", text, "YOU");
+    $("chatInput").value = "";
+
+    const local = tryOfflineReply(text);
+    if (local) {
+      history.push({ role: "bot", text: local.text, meta: local.meta });
+      save("jarvis_hist", history.slice(-40));
+      addBubble("bot", local.text, local.meta);
+      speak(local.text);
+      setBadge("LOCAL · OK");
+      return;
+    }
+
+    if (!navigator.onLine) {
+      const msg = "Internet band hai. Offline me time, date, aur math (e.g. 25*4) use kar sakte hain.";
+      addBubble("bot", msg, "OFFLINE FALLBACK");
+      speak(msg);
+      return;
+    }
+
+    if (!cfg.apiKey && cfg.provider !== "proxy") {
+      addBubble("bot", "Pehle Settings tab me apna Cloud Proxy URL/Access Code ya API key save karein.", "SETUP NEEDED");
+      switchTab("Settings");
+      return;
+    }
+
+    setBadge("THINKING...", "busy");
+    voiceState = "thinking";
+    abortCtrl = new AbortController();
+    const timer = setTimeout(() => abortCtrl?.abort(), 20000);
+    try {
+      const memCtx = memories.length
+        ? "\nApproved user preferences: " + memories.slice(0, 6).map((m) => m.text).join("; ")
+        : "";
+      let reply = "";
+      let meta = "ONLINE";
+
+      if (cfg.provider === "gemini") {
+        const model = cfg.model || "gemini-2.5-flash";
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: "You are JARVIS, a concise Hinglish/English/Hindi assistant." + memCtx }] },
+            contents: [{ role: "user", parts: [{ text }] }],
+            generationConfig: { temperature: 0.6, maxOutputTokens: 450, thinkingConfig: { thinkingBudget: 0 } },
+          }),
+          signal: abortCtrl.signal,
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+        reply = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+        meta = `ONLINE · ${model}`;
+      } else {
+        const base = cfg.provider === "openrouter"
+          ? "https://openrouter.ai/api/v1"
+          : (cfg.baseUrl || "").replace(/\/+$/, "");
+        if (!base) throw new Error("Base URL missing in Settings.");
+        const resp = await fetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          body: JSON.stringify({
+            model: cfg.model || "google/gemma-4-26b-a4b-it:free",
+            messages: [
+              { role: "system", content: "You are JARVIS, a concise Hinglish/English/Hindi assistant." + memCtx },
+              { role: "user", content: text },
+            ],
+            max_tokens: 450,
+          }),
+          signal: abortCtrl.signal,
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+        reply = data?.choices?.[0]?.message?.content || "";
+        meta = `ONLINE · ${cfg.model || "proxy"}`;
+      }
+
+      if (!reply) throw new Error("Empty reply received.");
+      history.push({ role: "bot", text: reply, meta });
+      save("jarvis_hist", history.slice(-40));
+      addBubble("bot", reply, meta);
+      setBadge("ONLINE · OK", "online");
+      speak(reply);
+    } catch (err) {
+      const msg = err.name === "AbortError" ? "Stopped / Timeout (20s)." : `Error: ${err.message}`;
+      addBubble("bot", msg, "SYSTEM");
+      setBadge("ERROR", "err");
+      voiceState = "ready";
+    } finally {
+      clearTimeout(timer);
+      abortCtrl = null;
+    }
+  }
+
+  $("sendBtn").addEventListener("click", () => sendMessage($("chatInput").value));
+  $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage($("chatInput").value); });
+  $("stopBtn").addEventListener("click", () => {
+    abortCtrl?.abort();
+    stopMic();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    voiceState = "ready";
+    setBadge("STOPPED");
+  });
+
+  // Voice Recognition + 30s Silence Auto-Return
+  function resetSilenceTimer() {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => {
+      stopMic();
+      if (!lastTranscript) switchTab("Chat");
+    }, 30000);
+  }
+
+  function startMic() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      $("voiceState").textContent = "MIC NOT SUPPORTED";
+      $("transcript").textContent = "Use Android Chrome or APK WebView with microphone permission.";
+      return;
+    }
+    stopMic();
+    lastTranscript = "";
+    $("sendVoiceBtn").disabled = true;
+    recognition = new SR();
+    recognition.lang = "en-IN";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    listening = true;
+    voiceState = "listening";
+    $("voiceState").textContent = "LISTENING...";
+    $("micToggleBtn").textContent = "Stop Mic";
+    setBadge("LISTENING", "err");
+    resetSilenceTimer();
+
+    recognition.onresult = (e) => {
+      resetSilenceTimer();
+      let txt = "";
+      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + " ";
+      lastTranscript = txt.trim();
+      $("transcript").textContent = lastTranscript || "Listening...";
+      $("sendVoiceBtn").disabled = !lastTranscript;
+    };
+    recognition.onerror = (e) => {
+      $("voiceState").textContent = "MIC ERROR: " + e.error;
+      stopMic();
+    };
+    recognition.onend = () => {
+      if (listening) { listening = false; $("micToggleBtn").textContent = "Start Mic"; }
+    };
+    try { recognition.start(); } catch {}
+  }
+
+  function stopMic() {
+    clearTimeout(silenceTimer);
+    listening = false;
+    if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+    $("micToggleBtn").textContent = "Start Mic";
+    if (voiceState === "listening") { voiceState = "ready"; $("voiceState").textContent = "READY"; }
+  }
+
+  $("micToggleBtn").addEventListener("click", () => listening ? stopMic() : startMic());
+  $("sendVoiceBtn").addEventListener("click", () => {
+    const cmd = lastTranscript;
+    stopMic();
+    switchTab("Chat");
+    sendMessage(cmd);
+  });
+  $("modeOrbBtn").addEventListener("click", () => { voiceMode = "orb"; $("modeOrbBtn").className = "primary"; $("modeAvatarBtn").className = ""; });
+  $("modeAvatarBtn").addEventListener("click", () => { voiceMode = "avatar"; $("modeAvatarBtn").className = "primary"; $("modeOrbBtn").className = ""; });
+
+  // Memory
+  function renderMemories() {
+    const list = $("memList");
+    list.innerHTML = "";
+    memories.forEach((m, i) => {
+      const row = document.createElement("div");
+      row.className = "mem-item";
+      const txt = document.createElement("span");
+      txt.textContent = m.text;
+      const del = document.createElement("button");
+      del.textContent = "Del";
+      del.className = "danger";
+      del.style.padding = "4px 8px";
+      del.onclick = () => { memories.splice(i, 1); save("jarvis_mem", memories); renderMemories(); };
+      row.appendChild(txt);
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+  $("addMemBtn").addEventListener("click", () => {
+    const t = $("memInput").value.trim();
+    if (!t) return;
+    if (SECRET_RE.test(t)) { alert("Security block: API key/password memory me save nahi kar sakte!"); return; }
+    memories.push({ text: t });
+    save("jarvis_mem", memories);
+    $("memInput").value = "";
+    renderMemories();
+  });
+
+  // Settings
+  $("providerSelect").value = cfg.provider;
+  $("baseUrlInput").value = cfg.baseUrl;
+  $("modelInput").value = cfg.model;
+  $("apiKeyInput").value = cfg.apiKey;
+  $("ttsToggleBtn").textContent = cfg.tts ? "TTS: ON" : "TTS: OFF";
+  $("ttsToggleBtn").addEventListener("click", () => {
+    cfg.tts = !cfg.tts;
+    save("jarvis_cfg", cfg);
+    $("ttsToggleBtn").textContent = cfg.tts ? "TTS: ON" : "TTS: OFF";
+  });
+  $("saveCfgBtn").addEventListener("click", () => {
+    cfg.provider = $("providerSelect").value;
+    cfg.baseUrl = $("baseUrlInput").value.trim();
+    cfg.model = $("modelInput").value.trim();
+    cfg.apiKey = $("apiKeyInput").value.trim();
+    save("jarvis_cfg", cfg);
+    $("cfgStatus").textContent = "Settings saved locally on this phone!";
+  });
+
+  // Holographic Orb & 2D Fictional Avatar Canvas Animation
+  const canvas = $("coreCanvas");
+  const ctx = canvas.getContext("2d");
+  function drawFrame() {
+    animPhase += voiceState === "listening" ? 0.08 : (voiceState === "speaking" ? 0.11 : 0.03);
+    const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+    ctx.clearRect(0, 0, w, h);
+    const col = voiceState === "speaking" ? "#22f5b4" : (voiceState === "thinking" ? "#fbbf24" : "#00e5ff");
+
+    if (voiceMode === "orb") {
+      const r = 68 + Math.sin(animPhase * 2) * (voiceState === "ready" ? 2 : 6);
+      const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r * 1.45);
+      grad.addColorStop(0, "rgba(0,229,255,0.45)");
+      grad.addColorStop(0.55, "rgba(0,90,180,0.22)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2); ctx.fill();
+
+      // Gold & Cyan tilted orbital rings
+      [[-0.4, "#ffb703", 104, 34], [0.32, col, 114, 24]].forEach(([tilt, c, rx, ry]) => {
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(tilt);
+        ctx.strokeStyle = c; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      });
+
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+
+      ctx.fillStyle = "#f0fcff";
+      ctx.font = "bold 20px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("JARVIS", cx, cy + 4);
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillText("AI CORE", cx, cy + 20);
+    } else {
+      // Stylized fictional 2D holographic avatar
+      ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 108, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#082848";
+      ctx.beginPath(); ctx.moveTo(cx, cy - 58); ctx.lineTo(cx + 38, cy - 42);
+      ctx.lineTo(cx + 42, cy + 10); ctx.lineTo(cx, cy + 48);
+      ctx.lineTo(cx - 42, cy + 10); ctx.lineTo(cx - 38, cy - 42); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // Eyes
+      ctx.fillStyle = col;
+      [-17, 17].forEach((dx) => { ctx.beginPath(); ctx.ellipse(cx + dx, cy - 10, 8, 5, 0, 0, Math.PI * 2); ctx.fill(); });
+      // Lip-sync mouth
+      const open = voiceState === "speaking" ? 4 + Math.abs(Math.sin(animPhase * 3)) * 10 : 2;
+      ctx.fillStyle = "#041e36"; ctx.strokeStyle = "#e8fbff";
+      ctx.beginPath(); ctx.roundRect(cx - 18, cy + 20 - open / 2, 36, open, 4); ctx.fill(); ctx.stroke();
+    }
+    requestAnimationFrame(drawFrame);
+  }
+  drawFrame();
+
+  renderHistory();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
