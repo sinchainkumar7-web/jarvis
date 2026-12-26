@@ -1,0 +1,368 @@
+name: Build JARVIS Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "mobile_apk/**"
+      - "skills/**"
+      - ".github/workflows/build_android_apk.yml"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_apk
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Sync shared SKILL.md bundle (if repo includes skills/)
+        working-directory: .
+        run: |
+          if [ -d "skills" ] && [ -f "mobile_apk/sync_skills.py" ]; then
+            python3 mobile_apk/sync_skills.py
+          else
+            echo "Using pre-bundled mobile_apk/www/skills_bundle.json"
+          fi
+
+      - name: Install Capacitor & add Android platform
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Apply Custom J.A.R.V.I.S. App Launcher Icon to All Android Densities
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 - <<'EOF'
+          from pathlib import Path
+          from PIL import Image
+
+          src = Path("www/icon-512.png")
+          if src.is_file():
+              base = Image.open(src).convert("RGBA")
+              densities = {
+                  "mipmap-mdpi": (48, 108),
+                  "mipmap-hdpi": (72, 162),
+                  "mipmap-xhdpi": (96, 216),
+                  "mipmap-xxhdpi": (144, 324),
+                  "mipmap-xxxhdpi": (192, 432),
+              }
+              res_root = Path("android/app/src/main/res")
+              for folder, (sq_sz, fg_sz) in densities.items():
+                  out_dir = res_root / folder
+                  out_dir.mkdir(parents=True, exist_ok=True)
+                  sq = base.resize((sq_sz, sq_sz), Image.Resampling.LANCZOS)
+                  sq.save(out_dir / "ic_launcher.png", "PNG")
+                  sq.save(out_dir / "ic_launcher_round.png", "PNG")
+                  # Adaptive icon foreground (centered with safe padding)
+                  fg_canvas = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 255))
+                  inner = int(fg_sz * 0.72)
+                  fg_img = base.resize((inner, inner), Image.Resampling.LANCZOS)
+                  off = (fg_sz - inner) // 2
+                  fg_canvas.paste(fg_img, (off, off), fg_img)
+                  fg_canvas.save(out_dir / "ic_launcher_foreground.png", "PNG")
+              # Also set adaptive icon background to pure black
+              bg_xml = res_root / "values" / "ic_launcher_background.xml"
+              if bg_xml.parent.is_dir():
+                  bg_xml.write_text(
+                      '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n',
+                      encoding="utf-8",
+                  )
+              print("Applied custom J.A.R.V.I.S. launcher icon to all Android mipmap densities.")
+          EOF
+
+      - name: Patch AndroidManifest, Gradle (Keystore Crypto) & MainActivity (Permissions + Intents + Secure Storage)
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          # 1. AndroidManifest.xml: Mic, Camera, Alarm + Android 11+ <queries> for allowlisted apps
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text(encoding="utf-8")
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET" />',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+              '<uses-permission android:name="android.permission.CAMERA" />',
+              '<uses-permission android:name="com.android.alarm.permission.SET_ALARM" />',
+              '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+              '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
+          ]
+          missing = [p for p in perms if p not in txt]
+          queries_block = """
+              <queries>
+                  <package android:name="com.google.android.youtube" />
+                  <package android:name="com.android.chrome" />
+                  <package android:name="com.google.android.calculator" />
+                  <package android:name="com.google.android.deskclock" />
+                  <package android:name="com.whatsapp" />
+                  <package android:name="com.google.android.apps.maps" />
+                  <package android:name="com.google.android.gm" />
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="https" />
+                  </intent>
+              </queries>
+          """
+          if "<queries>" not in txt:
+              missing.append(queries_block.strip())
+          if missing:
+              txt = txt.replace("<application", "\n    ".join(missing) + "\n    <application", 1)
+              manifest.write_text(txt, encoding="utf-8")
+              print("Updated AndroidManifest.xml with permissions & <queries>.")
+
+          # 2. app/build.gradle: Add androidx.security:security-crypto for Android Keystore EncryptedSharedPreferences
+          gradle = Path("android/app/build.gradle")
+          gtxt = gradle.read_text(encoding="utf-8")
+          dep = '    implementation "androidx.security:security-crypto:1.1.0-alpha06"'
+          if "security-crypto" not in gtxt:
+              gtxt = gtxt.replace("dependencies {", "dependencies {\n" + dep, 1)
+              gradle.write_text(gtxt, encoding="utf-8")
+              print("Added androidx.security:security-crypto to app/build.gradle.")
+
+          # 3. MainActivity.java: Runtime Mic/Camera + BridgeWebChromeClient + Keystore Vault + Allowlisted Intents
+          java_files = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if java_files:
+              ma = java_files[0]
+              pkg_line = next(
+                  (line for line in ma.read_text(encoding="utf-8").splitlines() if line.startswith("package ")),
+                  "package com.jarvis.personalassistant;",
+              )
+              code = f"""{pkg_line}
+
+          import android.Manifest;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.AlarmClock;
+          import android.provider.Settings;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import androidx.security.crypto.EncryptedSharedPreferences;
+          import androidx.security.crypto.MasterKey;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.ArrayList;
+          import java.util.HashMap;
+          import java.util.List;
+          import java.util.Map;
+
+          public class MainActivity extends BridgeActivity {{
+              private static final int JARVIS_PERM_REQ = 7001;
+              private SharedPreferences securePrefs = null;
+              private boolean keystoreReady = false;
+
+              private static final Map<String, String> ALLOWED_APPS = new HashMap<>();
+              static {{
+                  ALLOWED_APPS.put("youtube", "com.google.android.youtube");
+                  ALLOWED_APPS.put("chrome", "com.android.chrome");
+                  ALLOWED_APPS.put("calculator", "com.google.android.calculator");
+                  ALLOWED_APPS.put("clock", "com.google.android.deskclock");
+                  ALLOWED_APPS.put("whatsapp", "com.whatsapp");
+                  ALLOWED_APPS.put("maps", "com.google.android.apps.maps");
+                  ALLOWED_APPS.put("gmail", "com.google.android.gm");
+              }}
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  initSecureVault();
+                  requestJarvisPermissions();
+              }}
+
+              private void initSecureVault() {{
+                  try {{
+                      MasterKey masterKey = new MasterKey.Builder(this)
+                          .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                          .build();
+                      securePrefs = EncryptedSharedPreferences.create(
+                          this,
+                          "jarvis_keystore_vault",
+                          masterKey,
+                          EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                          EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                      );
+                      keystoreReady = true;
+                  }} catch (Exception e) {{
+                      securePrefs = null;
+                      keystoreReady = false;
+                  }}
+              }}
+
+              @Override
+              public void onStart() {{
+                  super.onStart();
+                  if (getBridge() != null && getBridge().getWebView() != null) {{
+                      getBridge().getWebView().addJavascriptInterface(new JarvisNativeBridge(), "JarvisNative");
+                      getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {{
+                          @Override
+                          public void onPermissionRequest(final PermissionRequest request) {{
+                              runOnUiThread(() -> {{
+                                  List<String> allowed = new ArrayList<>();
+                                  for (String res : request.getResources()) {{
+                                      if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)
+                                          && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {{
+                                          allowed.add(res);
+                                      }} else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)
+                                          && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {{
+                                          allowed.add(res);
+                                      }}
+                                  }}
+                                  if (!allowed.isEmpty()) {{
+                                      request.grant(allowed.toArray(new String[0]));
+                                  }} else {{
+                                      requestJarvisPermissions();
+                                      request.deny();
+                                  }}
+                              }});
+                          }}
+                      }});
+                  }}
+              }}
+
+              private void requestJarvisPermissions() {{
+                  String[] needed = new String[] {{
+                      Manifest.permission.RECORD_AUDIO,
+                      Manifest.permission.CAMERA
+                  }};
+                  List<String> ask = new ArrayList<>();
+                  for (String p : needed) {{
+                      if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {{
+                          ask.add(p);
+                      }}
+                  }}
+                  if (!ask.isEmpty()) {{
+                      ActivityCompat.requestPermissions(this, ask.toArray(new String[0]), JARVIS_PERM_REQ);
+                  }}
+              }}
+
+              public class JarvisNativeBridge {{
+                  @JavascriptInterface
+                  public boolean isKeystoreReady() {{
+                      return keystoreReady && securePrefs != null;
+                  }}
+
+                  @JavascriptInterface
+                  public boolean saveSecret(String key, String value) {{
+                      if (!keystoreReady || securePrefs == null || key == null || key.isEmpty()) return false;
+                      securePrefs.edit().putString(key, value == null ? "" : value).apply();
+                      return true;
+                  }}
+
+                  @JavascriptInterface
+                  public String getSecret(String key) {{
+                      if (!keystoreReady || securePrefs == null || key == null) return "";
+                      return securePrefs.getString(key, "");
+                  }}
+
+                  @JavascriptInterface
+                  public boolean removeSecret(String key) {{
+                      if (!keystoreReady || securePrefs == null || key == null) return false;
+                      securePrefs.edit().remove(key).apply();
+                      return true;
+                  }}
+
+                  @JavascriptInterface
+                  public String launchApp(String appKey) {{
+                      if (appKey == null) return "ERR:Empty app key";
+                      String k = appKey.trim().toLowerCase();
+                      try {{
+                          if ("settings".equals(k)) {{
+                              startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                              return "OK:Settings opened";
+                          }}
+                          String pkg = ALLOWED_APPS.get(k);
+                          if (pkg == null) return "ERR:App not in allowlist: " + k;
+                          Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                          if (launch == null) return "ERR:App not installed: " + k;
+                          launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(launch);
+                          return "OK:" + k + " opened";
+                      }} catch (Exception e) {{
+                          return "ERR:" + e.getMessage();
+                      }}
+                  }}
+
+                  @JavascriptInterface
+                  public String openUrl(String url) {{
+                      if (url == null) return "ERR:Empty URL";
+                      String clean = url.trim();
+                      if (!(clean.startsWith("https://") || clean.startsWith("http://"))) {{
+                          return "ERR:Only http/https URLs allowed";
+                      }}
+                      try {{
+                          Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(clean));
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(i);
+                          return "OK:Opened " + clean;
+                      }} catch (Exception e) {{
+                          return "ERR:" + e.getMessage();
+                      }}
+                  }}
+
+                  @JavascriptInterface
+                  public String setTimer(int seconds, String label) {{
+                      if (seconds <= 0 || seconds > 86400) return "ERR:Invalid timer seconds";
+                      try {{
+                          Intent i = new Intent(AlarmClock.ACTION_SET_TIMER)
+                              .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                              .putExtra(AlarmClock.EXTRA_MESSAGE, label == null ? "JARVIS Timer" : label)
+                              .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(i);
+                          return "OK:Timer opened (" + seconds + "s)";
+                      }} catch (Exception e) {{
+                          return "ERR:" + e.getMessage();
+                      }}
+                  }}
+
+                  @JavascriptInterface
+                  public String composeSms(String phone, String body) {{
+                      try {{
+                          String safePhone = phone == null ? "" : phone.replaceAll("[^0-9+]", "");
+                          Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + safePhone));
+                          i.putExtra("sms_body", body == null ? "" : body);
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(i);
+                          return "OK:SMS composer opened (user must tap Send)";
+                      }} catch (Exception e) {{
+                          return "ERR:" + e.getMessage();
+                      }}
+                  }}
+              }}
+          }}
+          """
+              ma.write_text(code, encoding="utf-8")
+              print("Patched MainActivity.java with Keystore vault + Allowlisted Intents:", ma)
+          EOF
+
+      - name: Build Debug APK (Gradle)
+        working-directory: mobile_apk/android
+        run: ./gradlew assembleDebug
+
+      - name: Upload JARVIS-debug.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-debug-apk
+          path: mobile_apk/android/app/build/outputs/apk/debug/app-debug.apk
