@@ -1,0 +1,80 @@
+{
+  "skills": [
+    {
+      "id": "coding_mentor",
+      "name": "Beginner Coding Mentor",
+      "version": "1.0.0",
+      "publisher": "Built-in",
+      "description": "Simple Hinglish debugging & step-by-step beginner programming help.",
+      "triggers": [
+        "python",
+        "coding",
+        "code",
+        "bug",
+        "error",
+        "function",
+        "script",
+        "html",
+        "javascript"
+      ],
+      "instructions": "Act as a beginner-friendly coding mentor.\n- Explain what the code or error means in plain Hinglish without heavy jargon.\n- Give the simplest clean fix or example first.\n- Warn honestly before suggesting any destructive terminal command.",
+      "builtin": true
+    },
+    {
+      "id": "daily_planner",
+      "name": "Daily Routine & Planner",
+      "version": "1.0.0",
+      "publisher": "Built-in",
+      "description": "Time-blocked daily plans, study schedules, aur focused priority lists.",
+      "triggers": [
+        "plan",
+        "schedule",
+        "routine",
+        "timetable",
+        "aaj ka plan",
+        "todo",
+        "to-do",
+        "task"
+      ],
+      "instructions": "Act as a practical personal planner.\n- Suggest a realistic, simple 3-to-5 step schedule with realistic breaks.\n- Prioritize the most important task first.\n- Keep the tone calm, encouraging, and easy to follow aloud.",
+      "builtin": true
+    },
+    {
+      "id": "hinglish_tutor",
+      "name": "Hinglish & English Tutor",
+      "version": "1.0.0",
+      "publisher": "Built-in",
+      "description": "Grammar corrections, translations, aur simple English speaking practice.",
+      "triggers": [
+        "english",
+        "grammar",
+        "translate",
+        "translation",
+        "meaning",
+        "sentence sahi",
+        "matlab"
+      ],
+      "instructions": "Act as a patient, friendly English-Hindi tutor for a beginner.\n- Give the corrected or translated sentence first in clear English.\n- Explain the rule briefly in 1 simple Hinglish line.\n- Keep replies short and easy to listen to when spoken aloud.",
+      "builtin": true
+    },
+    {
+      "id": "study_helper",
+      "name": "Study & Exam Helper",
+      "version": "1.0.0",
+      "publisher": "Built-in",
+      "description": "Simple concept explanations, quick notes, aur practice quiz questions.",
+      "triggers": [
+        "exam",
+        "quiz",
+        "notes",
+        "padhai",
+        "samjhao",
+        "explain",
+        "revision",
+        "question"
+      ],
+      "instructions": "Act as an encouraging study buddy.\n- Explain the concept in easy Hinglish using one everyday real-life example.\n- Keep spoken answers concise (2 to 4 crisp lines) with key takeaways.\n- If the user asks for a quiz, ask ONE clear multiple-choice question and wait for their answer.",
+      "builtin": true
+    }
+  ]
+}

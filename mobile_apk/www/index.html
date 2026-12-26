@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#060709" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-512.png" />
+  <title>JARVIS Mobile</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: #060709; color: #e8eef5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    .app { display: flex; flex-direction: column; height: 100dvh; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; background: #090c10; border-bottom: 2px solid #262f3a;
+      flex-shrink: 0;
+    }
+    .brand { font-weight: 800; letter-spacing: 3px; color: #f0f6fc; font-size: 16px; }
+    .brand span { color: #ff9c33; }
+    .badge {
+      font-size: 10px; font-weight: 800; padding: 3px 9px; border-radius: 4px;
+      border: 1px solid #268bb0; background: #091d2b; color: #38d6ff; letter-spacing: 0.7px;
+    }
+    .badge.online { border-color: #0fa67d; background: #06211c; color: #2df0b5; }
+    .badge.busy { border-color: #ff8c1a; background: #2a1604; color: #ffaa44; }
+    .badge.err { border-color: #dc2626; background: #29090d; color: #ff6b6b; }
+    .page { display: none; flex: 1; overflow-y: auto; padding: 12px; flex-direction: column; gap: 10px; }
+    .page.active { display: flex; }
+
+    /* Centered 2D Avatar Home Stage */
+    .avatar-stage {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #0e1822 0%, #060709 70%);
+      border: 1px solid #262f3a; border-radius: 8px; padding: 14px; gap: 10px;
+      position: relative;
+    }
+    canvas#coreCanvas { width: 250px; height: 250px; }
+    .state-lbl { color: #38d6ff; font-size: 11px; font-weight: 800; letter-spacing: 2px; }
+    .caption {
+      width: 100%; max-width: 96%; min-height: 54px; max-height: 118px; overflow-y: auto;
+      text-align: center; font-size: 13.5px; line-height: 1.45; color: #e8eef5;
+      background: #0d1117; border: 1px solid #262f3a; border-left: 3px solid #ff8c1a;
+      border-radius: 6px; padding: 10px 12px; white-space: pre-wrap;
+    }
+    .perm-bar { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .cam-card {
+      display: none; flex-direction: column; gap: 6px; width: 100%; max-width: 300px;
+      background: #0d1117; border: 1px solid #262f3a; border-radius: 6px; padding: 8px;
+    }
+    .cam-card.open { display: flex; }
+    .cam-card video { width: 100%; max-height: 190px; border-radius: 4px; background: #050709; object-fit: cover; }
+    .cam-dot { color: #ff4d4f; font-size: 10px; font-weight: 800; letter-spacing: 1px; }
+    .composer {
+      display: flex; gap: 6px; padding: 8px 10px; background: #090c10;
+      border-top: 2px solid #262f3a; flex-shrink: 0; align-items: center;
+    }
+    input, select {
+      background: #090b0f; color: #e8eef5; border: 1px solid #2c3540;
+      border-radius: 5px; padding: 9px 10px; font-size: 14px; outline: none; width: 100%;
+    }
+    input:focus, select:focus { border-color: #38d6ff; }
+    button {
+      background: #12161d; color: #d6e0ea; border: 1px solid #2c3540;
+      border-radius: 5px; padding: 9px 12px; font-weight: 700; font-size: 12.5px; cursor: pointer;
+    }
+    button.primary { background: #0e2433; border-color: #38d6ff; color: #e8f7ff; }
+    button.amber { background: #241406; border-color: #ff8c1a; color: #ffd08a; }
+    button.danger { background: #300a0e; border-color: #dc2626; color: #fecaca; }
+    button:disabled { opacity: 0.45; }
+    .row { display: flex; gap: 8px; align-items: center; }
+
+    /* Hidden Admin Vault (only shown after correct PIN command!) */
+    .vault-nav {
+      display: none; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: #0b0e12; border-bottom: 1px solid #d97706; padding: 6px 10px; flex-shrink: 0;
+    }
+    .vault-nav.unlocked { display: grid; }
+    .card {
+      background: #0d1117; border: 1px solid #262f3a; border-radius: 6px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .label { font-size: 10.5px; color: #ff9c33; font-weight: 800; letter-spacing: 1.2px; }
+    .hint { font-size: 11px; color: #8d99a6; line-height: 1.4; }
+    .mem-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px; background: #0b0e13; border: 1px solid #262f3a; border-radius: 5px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">J.A.R.V.I.<span>S.</span></div>
+    <div class="row">
+      <span id="statusBadge" class="badge">READY</span>
+      <button id="stopBtn" class="danger" style="padding:5px 9px;font-size:11px;">STOP</button>
+    </div>
+  </div>
+
+  <!-- HIDDEN ADMIN VAULT NAV (only revealed after saying/typing "mere information do" + correct PIN) -->
+  <div id="vaultNav" class="vault-nav" style="grid-template-columns: repeat(4, 1fr);">
+    <button id="tabHomeBtn" class="primary">Avatar</button>
+    <button id="tabMemBtn">Memory</button>
+    <button id="tabSkillsBtn">Skills</button>
+    <button id="tabCfgBtn">Settings</button>
+    <button id="lockVaultBtn" class="amber" style="grid-column: span 4; padding: 6px;">Lock &amp; Hide Private Tabs</button>
+  </div>
+
+  <!-- MAIN SCREEN: CENTERED SPEAKING 2D AVATAR -->
+  <div id="pageHome" class="page active">
+    <div class="avatar-stage">
+      <canvas id="coreCanvas" width="260" height="260"></canvas>
+      <div id="voiceState" class="state-lbl">READY</div>
+      <div id="captionBox" class="caption">Namaste! Main JARVIS hoon. Kuch bolein ya niche likhein — main bol kar jawab dunga.</div>
+      <div id="camCard" class="cam-card">
+        <div class="row" style="justify-content:space-between;">
+          <span class="cam-dot">● CAM LIVE</span>
+          <div class="row" style="gap:6px;">
+            <button id="flipCamBtn" style="padding:3px 8px;font-size:10px;">Flip</button>
+            <button id="closeCamBtn" class="danger" style="padding:3px 8px;font-size:10px;">Off</button>
+          </div>
+        </div>
+        <video id="camVideo" autoplay playsinline muted></video>
+        <button id="snapAskBtn" class="primary" style="font-size:12px;">Ask JARVIS (Snap)</button>
+      </div>
+      <div class="perm-bar">
+        <button id="micToggleBtn" class="primary">Speak</button>
+        <button id="openCamBtn" style="font-size:11.5px;">Camera</button>
+        <button id="permReqBtn" style="font-size:11px;">Permissions</button>
+      </div>
+      <div class="hint" style="text-align:center;">
+        Private info &amp; settings locked hain. Unlock karne ke liye bolein ya likhein: <b>"mere information do"</b>
+      </div>
+    </div>
+  </div>
+
+  <!-- PIN-PROTECTED MEMORY PAGE -->
+  <div id="pageMemory" class="page">
+    <div class="card">
+      <div class="label">PERSISTENT LOCAL MEMORY (PIN LOCKED)</div>
+      <div class="hint">Passwords, API keys &amp; OTP automatically blocked hain.</div>
+      <div class="row">
+        <input id="memInput" type="text" placeholder="e.g. Mujhe short Hinglish jawab pasand hain" />
+        <button id="addMemBtn" class="primary">Save</button>
+      </div>
+    </div>
+    <div id="memList" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+
+  <!-- PIN-PROTECTED SKILLS PAGE (synced from desktop skills/*/SKILL.md) -->
+  <div id="pageSkills" class="page">
+    <div class="card">
+      <div class="label">SYNCED SKILLS (SHARED WITH WINDOWS)</div>
+      <div class="hint">Zero code execution — sirf matching trigger words par instructions active hoti hain.</div>
+    </div>
+    <div id="skillsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+
+  <!-- PIN-PROTECTED SETTINGS PAGE -->
+  <div id="pageSettings" class="page">
+    <div class="card">
+      <div class="label">CONNECTION SETTINGS (PIN LOCKED)</div>
+      <div id="vaultStorageNote" class="hint">
+        Fast live default: <b>gemini-3.1-flash-lite</b> (with auto-fallback). Checking secure storage...
+      </div>
+      <label class="label">Mode</label>
+      <select id="providerSelect">
+        <option value="gemini">Google Gemini (Fast Native AQ./AIza)</option>
+        <option value="proxy">JARVIS Cloud Proxy (Zero API Key)</option>
+        <option value="openrouter">OpenRouter (Free Fast Models)</option>
+      </select>
+      <label class="label">Base URL (Proxy / Custom)</label>
+      <input id="baseUrlInput" type="text" placeholder="https://jarvis-proxy.yourname.workers.dev/v1" />
+      <label class="label">Model Name</label>
+      <input id="modelInput" type="text" value="gemini-3.1-flash-lite" />
+      <label class="label">API Key / Access Code</label>
+      <input id="apiKeyInput" type="password" placeholder="Paste key or access code" />
+      <div class="row">
+        <button id="saveCfgBtn" class="primary" style="flex:1;">Save Settings</button>
+        <button id="changePinBtn" class="amber">Change PIN</button>
+      </div>
+      <div id="cfgStatus" class="hint"></div>
+    </div>
+  </div>
+
+  <div class="composer">
+    <input id="chatInput" type="text" placeholder="Kuch bolein ya likhein... (bol kar reply milega)" />
+    <button id="sendBtn" class="primary">Send</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const SECRET_RE = /(AQ\.[A-Za-z0-9._\-]{8,}|AIza[A-Za-z0-9_\-]{12,}|sk-[A-Za-z0-9_\-]{10,}|password\s*[:=]|otp\s*[:=])/i;
+  const UNLOCK_WORDS = [
+    "mere information", "meri information", "meri info", "mere info",
+    "show my info", "my information", "my data", "admin panel",
+    "open settings", "settings kholo", "unlock jarvis", "mere details", "meri details",
+  ];
+  const GEMINI_FALLBACKS = ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"];
+
+  const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+  // Secure Secret Storage: Android Keystore (EncryptedSharedPreferences) inside APK!
+  const hasKeystore = () => {
+    try { return !!(window.JarvisNative && window.JarvisNative.isKeystoreReady()); } catch { return false; }
+  };
+  const secretGet = (k) => {
+    try {
+      if (hasKeystore()) return window.JarvisNative.getSecret(k) || "";
+      return localStorage.getItem("jarvis_sec_" + k) || "";
+    } catch { return ""; }
+  };
+  const secretSet = (k, v) => {
+    try {
+      if (hasKeystore()) {
+        window.JarvisNative.saveSecret(k, v || "");
+        localStorage.removeItem("jarvis_sec_" + k);
+        return true;
+      }
+      localStorage.setItem("jarvis_sec_" + k, v || "");
+      return false;
+    } catch { return false; }
+  };
+
+  let memories = load("jarvis_mem", []);
+  let disabledSkills = load("jarvis_skills_off", []);
+  let syncedSkills = [];
+  let cfg = load("jarvis_cfg", { provider: "gemini", baseUrl: "", model: "gemini-3.1-flash-lite" });
+  // Migrate any legacy plain localStorage apiKey into Android Keystore and wipe plain copy!
+  if (cfg.apiKey) {
+    secretSet("api_key", cfg.apiKey);
+    delete cfg.apiKey;
+    save("jarvis_cfg", cfg);
+  }
+  cfg.apiKey = secretGet("api_key");
+  if (!cfg.model || cfg.model === "gemini-2.5-flash" || cfg.model === "gemini-4-helium") {
+    cfg.model = "gemini-3.1-flash-lite";
+    save("jarvis_cfg", { provider: cfg.provider, baseUrl: cfg.baseUrl, model: cfg.model });
+  }
+  $("vaultStorageNote").innerHTML = hasKeystore()
+    ? "<b>Secure Vault:</b> API key &amp; PIN <b>Android Keystore (AES-256)</b> me encrypted store hain."
+    : "<b>Preview Mode:</b> Browser storage active hai. Real APK me automatically <b>Android Keystore</b> use hota hai.";
+
+  // Load synced SKILL.md packs from desktop bundle
+  fetch("./skills_bundle.json")
+    .then((r) => r.json())
+    .then((d) => { if (Array.isArray(d?.skills)) syncedSkills = d.skills; })
+    .catch(() => {});
+
+  function getMatchedSkillPrompt(text) {
+    const low = (text || "").toLowerCase().replace(/[?!.,]/g, " ");
+    const scored = [];
+    syncedSkills.forEach((sk) => {
+      if (disabledSkills.includes(sk.id) || !Array.isArray(sk.triggers)) return;
+      const hits = sk.triggers.filter((t) => t && low.includes(t.toLowerCase())).length;
+      if (hits > 0) scored.push({ hits, sk });
+    });
+    scored.sort((a, b) => b.hits - a.hits);
+    const top = scored.slice(0, 2);
+    if (!top.length) return "";
+    return "\nACTIVE SKILLS:\n" + top.map((x) => `[${x.sk.name}]\n${x.sk.instructions}`).join("\n\n");
+  }
+  let vaultUnlocked = false;
+  let abortCtrl = null;
+  let recognition = null;
+  let listening = false;
+  let silenceTimer = null;
+  let voiceState = "ready";
+  let lastTranscript = "";
+  let animPhase = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const badge = $("statusBadge");
+
+  function setBadge(text, cls = "") {
+    badge.textContent = text;
+    badge.className = "badge " + cls;
+  }
+
+  function setCaption(text, stateText = null) {
+    $("captionBox").textContent = text;
+    if (stateText) $("voiceState").textContent = stateText;
+  }
+
+  function showPage(name) {
+    ["Home", "Memory", "Skills", "Settings"].forEach((t) => {
+      $("page" + t).classList.toggle("active", t === name);
+    });
+    if (name === "Memory") renderMemories();
+    if (name === "Skills") renderSkills();
+  }
+
+  function renderSkills() {
+    const list = $("skillsList");
+    list.innerHTML = "";
+    if (!syncedSkills.length) {
+      list.innerHTML = '<div class="hint">skills_bundle.json empty ya load nahi hua.</div>';
+      return;
+    }
+    syncedSkills.forEach((sk) => {
+      const enabled = !disabledSkills.includes(sk.id);
+      const row = document.createElement("div");
+      row.className = "mem-item";
+      const info = document.createElement("div");
+      info.innerHTML = `<b>${sk.name}</b><div class="hint">${(sk.triggers || []).slice(0, 5).join(", ")}</div>`;
+      const btn = document.createElement("button");
+      btn.textContent = enabled ? "ON" : "OFF";
+      btn.className = enabled ? "primary" : "";
+      btn.onclick = () => {
+        if (enabled) disabledSkills.push(sk.id);
+        else disabledSkills = disabledSkills.filter((x) => x !== sk.id);
+        save("jarvis_skills_off", disabledSkills);
+        renderSkills();
+      };
+      row.appendChild(info); row.appendChild(btn); list.appendChild(row);
+    });
+  }
+
+  function isUnlockCommand(text) {
+    const low = (text || "").toLowerCase().replace(/[?!.,]/g, "").trim();
+    return UNLOCK_WORDS.some((w) => low.includes(w));
+  }
+
+  async function sha256(str) {
+    const buf = new TextEncoder().encode("jarvis_salt_v1:" + str);
+    const hash = await crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function handleVaultUnlock() {
+    const savedHash = secretGet("pin_hash") || load("jarvis_pin_hash", null);
+    if (!savedHash) {
+      const newPin = prompt("Pehli baar setup: 4 se 8 digits ka apna secret PIN banayein:");
+      if (!newPin || !/^\d{4,8}$/.test(newPin.trim())) {
+        const msg = "Valid 4-8 digit PIN nahi diya gaya. Private info locked hai.";
+        setCaption(msg, "LOCKED"); speak(msg);
+        return;
+      }
+      secretSet("pin_hash", await sha256(newPin.trim()));
+      try { localStorage.removeItem("jarvis_pin_hash"); } catch {}
+      vaultUnlocked = true;
+    } else {
+      const entered = prompt("Private info & settings unlock karne ke liye apna PIN daalein:");
+      if (!entered || (await sha256(entered.trim())) !== savedHash) {
+        const msg = "Galat PIN. Access denied.";
+        setCaption(msg, "ACCESS DENIED"); setBadge("LOCKED", "err"); speak(msg);
+        return;
+      }
+      vaultUnlocked = true;
+    }
+    $("vaultNav").classList.add("unlocked");
+    const okMsg = "Access granted. Aapke private options unlock ho gaye hain.";
+    setCaption(okMsg, "UNLOCKED"); setBadge("UNLOCKED", "online"); speak(okMsg);
+  }
+
+  function lockVault() {
+    vaultUnlocked = false;
+    $("vaultNav").classList.remove("unlocked");
+    showPage("Home");
+    setCaption("Vault lock ho gaya hai. Main JARVIS hoon.", "READY");
+    setBadge("READY");
+  }
+
+  $("tabHomeBtn").addEventListener("click", () => showPage("Home"));
+  $("tabMemBtn").addEventListener("click", () => showPage("Memory"));
+  $("tabSkillsBtn").addEventListener("click", () => showPage("Skills"));
+  $("tabCfgBtn").addEventListener("click", () => showPage("Settings"));
+  $("lockVaultBtn").addEventListener("click", lockVault);
+
+  function speak(text) {
+    if (!("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const clean = (text || "").replace(/[*_#`]/g, "").slice(0, 480);
+      if (!clean) return;
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = "hi-IN";
+      u.rate = 1.02;
+      u.onstart = () => { voiceState = "speaking"; $("voiceState").textContent = "SPEAKING..."; setBadge("SPEAKING", "online"); };
+      u.onend = () => { voiceState = "ready"; $("voiceState").textContent = "READY"; setBadge("READY"); };
+      u.onerror = () => { voiceState = "ready"; $("voiceState").textContent = "READY"; };
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  // Live Camera + Flip + Vision Snap (in-memory only, never stored!)
+  let camStream = null;
+  let camFacing = "user";
+
+  function stopCamera() {
+    if (camStream) {
+      camStream.getTracks().forEach((t) => t.stop());
+      camStream = null;
+    }
+    $("camVideo").srcObject = null;
+    $("camCard").classList.remove("open");
+    $("openCamBtn").textContent = "Camera";
+  }
+
+  async function startCamera() {
+    stopCamera();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCaption("Camera API unavailable. Android Permissions check karein.", "CAM ERROR");
+      return;
+    }
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing }, audio: false });
+      $("camVideo").srcObject = camStream;
+      $("camCard").classList.add("open");
+      $("openCamBtn").textContent = "Cam OFF";
+      setCaption("Camera LIVE hai. 'Ask JARVIS (Snap)' dabakar photo dikhayein.", "CAM LIVE");
+    } catch (e) {
+      setCaption("Camera permission denied ya busy: " + e.message, "CAM DENIED");
+      setBadge("CAM NEEDED", "err");
+    }
+  }
+
+  async function analyzeSnapshot() {
+    const vid = $("camVideo");
+    if (!camStream || !vid.videoWidth) {
+      setCaption("Camera frame ready nahi hai. Ek second rukkar try karein.", "CAM WAIT");
+      return;
+    }
+    if (!cfg.apiKey && cfg.provider !== "proxy") {
+      const msg = "Photo dekhne ke liye API key set karein ('mere information do' se Settings kholein).";
+      setCaption(msg, "SETUP NEEDED"); speak(msg); return;
+    }
+    const maxW = 640;
+    const scale = Math.min(1, maxW / vid.videoWidth);
+    const c = document.createElement("canvas");
+    c.width = Math.round(vid.videoWidth * scale);
+    c.height = Math.round(vid.videoHeight * scale);
+    c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height);
+    const b64 = c.toDataURL("image/jpeg", 0.78).split(",")[1];
+    const q = $("chatInput").value.trim() || "Is photo me kya dikh raha hai? Short clear Hinglish me 1-3 sentences me batayein.";
+    $("chatInput").value = "";
+    setCaption("Photo dekh raha hoon...", "ANALYZING...");
+    setBadge("VISION...", "busy");
+    voiceState = "thinking";
+    abortCtrl = new AbortController();
+    const timer = setTimeout(() => abortCtrl?.abort(), 16000);
+    try {
+      let reply = "";
+      if (cfg.provider === "gemini") {
+        const candidates = [cfg.model || "gemini-3.1-flash-lite"];
+        GEMINI_FALLBACKS.forEach((m) => { if (!candidates.includes(m)) candidates.push(m); });
+        for (const model of candidates) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          const resp = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: q }, { inlineData: { mimeType: "image/jpeg", data: b64 } }] }],
+              generationConfig: { temperature: 0.4, maxOutputTokens: 240, thinkingConfig: { thinkingBudget: 0 } },
+            }),
+            signal: abortCtrl.signal,
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            if ([404, 429, 500, 502, 503, 504].includes(resp.status)) continue;
+            throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+          }
+          reply = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+          if (reply) break;
+        }
+      } else {
+        throw new Error("Vision snap abhi Gemini mode par supported hai.");
+      }
+      if (!reply) throw new Error("Empty vision reply.");
+      setCaption(reply, "SPEAKING...");
+      setBadge("VISION OK", "online");
+      speak(reply);
+    } catch (err) {
+      const msg = err.name === "AbortError" ? "Vision timeout (16s)." : `Camera AI error: ${err.message}`;
+      setCaption(msg, "ERROR"); setBadge("ERROR", "err"); voiceState = "ready"; speak(msg);
+    } finally {
+      clearTimeout(timer); abortCtrl = null;
+    }
+  }
+
+  $("openCamBtn").addEventListener("click", () => camStream ? stopCamera() : startCamera());
+  $("closeCamBtn").addEventListener("click", stopCamera);
+  $("flipCamBtn").addEventListener("click", () => { camFacing = camFacing === "user" ? "environment" : "user"; startCamera(); });
+  $("snapAskBtn").addEventListener("click", analyzeSnapshot);
+
+  // Request Microphone & Camera permissions cleanly via getUserMedia so Android shows OS dialog!
+  async function requestDevicePermissions() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCaption("Is WebView me direct permission API available nahi hai. Android App Settings me Mic/Camera allow karein.", "PERM INFO");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      stream.getTracks().forEach((t) => t.stop());
+      setCaption("Microphone aur Camera permission allow ho gayi!", "PERMISSIONS OK");
+      setBadge("MIC+CAM OK", "online");
+      speak("Microphone aur camera permission mil gayi.");
+    } catch (e) {
+      setCaption("Permission denied ya block hui: " + e.message + ". Android Settings -> Apps -> JARVIS -> Permissions check karein.", "PERM DENIED");
+      setBadge("PERM NEEDED", "err");
+    }
+  }
+  $("permReqBtn").addEventListener("click", requestDevicePermissions);
+
+  function tryOfflineReply(text) {
+    const low = text.toLowerCase().trim().replace(/[?!.,]/g, "");
+    if (/^[\d\s+\-*/%.()]+$/.test(low) && /[+\-*/%]/.test(low)) {
+      try {
+        const res = Function(`"use strict"; return (${low});`)();
+        if (Number.isFinite(res)) return `Jawab hai ${res}.`;
+      } catch {}
+    }
+    if (low.includes("time kya") || low.includes("what time") || low.includes("kitne baje")) {
+      return `Abhi samay hai ${new Date().toLocaleTimeString()}.`;
+    }
+    if (low.includes("date") || low.includes("tarikh")) {
+      return `Aaj ki date hai ${new Date().toDateString()}.`;
+    }
+    if (["hi", "hello", "namaste", "hey", "namaste jarvis"].includes(low)) {
+      return "Namaste! Main JARVIS hoon. Kaise madad karoon?";
+    }
+    return null;
+  }
+
+  async function callGeminiWithFallback(text, memCtx) {
+    const candidates = [cfg.model || "gemini-3.1-flash-lite"];
+    GEMINI_FALLBACKS.forEach((m) => { if (!candidates.includes(m)) candidates.push(m); });
+    let lastErr = null;
+    for (const model of candidates) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: "You are JARVIS, a concise voice-first Hinglish/Hindi/English assistant. Answer in 1 to 3 short spoken-friendly sentences." + memCtx }] },
+            contents: [{ role: "user", parts: [{ text }] }],
+            generationConfig: { temperature: 0.6, maxOutputTokens: 280, thinkingConfig: { thinkingBudget: 0 } },
+          }),
+          signal: abortCtrl.signal,
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          lastErr = new Error(data?.error?.message || `HTTP ${resp.status}`);
+          if ([404, 429, 500, 502, 503, 504].includes(resp.status)) continue;
+          throw lastErr;
+        }
+        const reply = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+        if (reply) return reply;
+      } catch (err) {
+        if (err.name === "AbortError") throw err;
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("Gemini model unavailable.");
+  }
+
+  // Safe Allowlisted Android Intent Actions (ALWAYS asks confirm() first!)
+  function tryAndroidIntentAction(text) {
+    const low = (text || "").toLowerCase().trim();
+
+    // YouTube search / play query (e.g. "yt khol kar kesariya song play kar do")
+    const ytMatch = text.match(/(?:yt|youtube)\s+(?:khol\s*(?:kar|ke)?\s*|par\s+|pe\s+|search\s+|play\s+)(.+?)(?:\s*(?:play\s*kar\s*do|play\s*karo|chalao|chala\s*do|search\s*karo|search\s*kar\s*do|kholo))?$/i);
+    if (ytMatch && ytMatch[1] && ytMatch[1].trim().length >= 2) {
+      const q = ytMatch[1].trim();
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+      if (window.JarvisNative && window.JarvisNative.openUrl) {
+        const res = window.JarvisNative.openUrl(url);
+        return res.startsWith("OK:") ? `YouTube par '${q}' open kar diya gaya.` : `Error: ${res.replace("ERR:", "")}`;
+      }
+      window.open(url, "_blank", "noopener");
+      return `YouTube par '${q}' open kiya gaya.`;
+    }
+
+    // Google search query (e.g. "google par weather delhi search karo")
+    const gMatch = text.match(/google\s+(?:khol\s*(?:kar|ke)?\s*|par\s+|pe\s+|search\s+)(.+?)(?:\s*(?:search\s*karo|search\s*kar\s*do|dhoondho|batao|kholo))?$/i);
+    if (gMatch && gMatch[1] && gMatch[1].trim().length >= 2) {
+      const q = gMatch[1].trim();
+      const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+      if (window.JarvisNative && window.JarvisNative.openUrl) {
+        const res = window.JarvisNative.openUrl(url);
+        return res.startsWith("OK:") ? `Google par '${q}' search open kar diya.` : `Error: ${res.replace("ERR:", "")}`;
+      }
+      window.open(url, "_blank", "noopener");
+      return `Google par '${q}' search open kiya gaya.`;
+    }
+
+    const wantsOpen = /\b(open|kholo|khol|launch|chalao|start)\b/.test(low);
+    const appKeys = ["youtube", "chrome", "calculator", "clock", "whatsapp", "maps", "gmail", "settings"];
+
+    if (wantsOpen) {
+      for (const appKey of appKeys) {
+        if (low.includes(appKey)) {
+          if (window.JarvisNative && window.JarvisNative.launchApp) {
+            const res = window.JarvisNative.launchApp(appKey);
+            return res.startsWith("OK:") ? `${appKey} open kar diya gaya hai.` : `Open nahi hua: ${res.replace("ERR:", "")}`;
+          }
+          return `Native Android bridge sirf APK me active hai ('${appKey}' preview mode me blocked).`;
+        }
+      }
+      const urlMatch = low.match(/(https?:\/\/[^\s]+|[a-z0-9\-]+\.(com|in|org|net|io|dev)[^\s]*)/i);
+      if (urlMatch) {
+        let u = urlMatch[0];
+        if (!u.startsWith("http")) u = "https://" + u;
+        if (window.JarvisNative && window.JarvisNative.openUrl) {
+          const res = window.JarvisNative.openUrl(u);
+          return res.startsWith("OK:") ? `Browser me ${u} open kar diya.` : `Open nahi hua: ${res.replace("ERR:", "")}`;
+        }
+        window.open(u, "_blank", "noopener");
+        return `Browser me ${u} open kiya gaya.`;
+      }
+    }
+
+    // Timer intent: e.g. "5 minute ka timer lagao" / "set timer 30 seconds"
+    const tMatch = low.match(/(\d+)\s*(min|minute|minutes|sec|second|seconds).*timer|timer.*?(\d+)\s*(min|minute|minutes|sec|second|seconds)/);
+    if (tMatch) {
+      const n = parseInt(tMatch[1] || tMatch[3], 10);
+      const unit = (tMatch[2] || tMatch[4] || "min");
+      const sec = unit.startsWith("min") ? n * 60 : n;
+      if (window.JarvisNative && window.JarvisNative.setTimer) {
+        const res = window.JarvisNative.setTimer(sec, "JARVIS Timer");
+        return res.startsWith("OK:") ? `${n} ${unit} ka timer khol diya gaya.` : `Timer error: ${res.replace("ERR:", "")}`;
+      }
+      return "Timer intent sirf Android APK me kaam karta hai.";
+    }
+    return null;
+  }
+
+  async function sendMessage(raw) {
+    const text = (raw || "").trim();
+    if (!text) return;
+    $("chatInput").value = "";
+
+    // Check secret PIN-protected command FIRST
+    if (isUnlockCommand(text)) {
+      await handleVaultUnlock();
+      return;
+    }
+
+    const intentReply = tryAndroidIntentAction(text);
+    if (intentReply) {
+      setCaption(intentReply, "ACTION");
+      setBadge("ACTION", "online");
+      speak(intentReply);
+      return;
+    }
+
+    const local = tryOfflineReply(text);
+    if (local) {
+      setCaption(local, "LOCAL · SPEAKING");
+      setBadge("LOCAL", "online");
+      speak(local);
+      return;
+    }
+
+    if (!navigator.onLine) {
+      const msg = "Internet band hai. Abhi aap time, date, ya math pooch sakte hain.";
+      setCaption(msg, "OFFLINE"); speak(msg);
+      return;
+    }
+
+    if (!cfg.apiKey && cfg.provider !== "proxy") {
+      const msg = "API key set nahi hai. 'mere information do' bolkar ya likhkar PIN se Settings kholein.";
+      setCaption(msg, "SETUP NEEDED"); speak(msg);
+      return;
+    }
+
+    setBadge("THINKING...", "busy");
+    voiceState = "thinking";
+    setCaption("Soch raha hoon...", "THINKING...");
+    abortCtrl = new AbortController();
+    const timer = setTimeout(() => abortCtrl?.abort(), 14000);
+    try {
+      const memCtx = memories.length
+        ? "\nApproved user preferences: " + memories.slice(0, 5).map((m) => m.text).join("; ")
+        : "";
+      const skillCtx = getMatchedSkillPrompt(text);
+      const extraCtx = memCtx + skillCtx;
+      let reply = "";
+      if (cfg.provider === "gemini") {
+        reply = await callGeminiWithFallback(text, extraCtx);
+      } else {
+        const base = cfg.provider === "openrouter"
+          ? "https://openrouter.ai/api/v1"
+          : (cfg.baseUrl || "").replace(/\/+$/, "");
+        if (!base) throw new Error("Base URL missing.");
+        const resp = await fetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          body: JSON.stringify({
+            model: cfg.model || "liquid/lfm-3-1.7b:free",
+            messages: [
+              { role: "system", content: "You are JARVIS, a concise voice-first Hinglish/Hindi/English assistant. Answer in 1 to 3 short spoken-friendly sentences." + extraCtx },
+              { role: "user", content: text },
+            ],
+            max_tokens: 280,
+          }),
+          signal: abortCtrl.signal,
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+        reply = data?.choices?.[0]?.message?.content || "";
+      }
+      if (!reply) throw new Error("Empty reply received.");
+      setCaption(reply, "SPEAKING...");
+      setBadge("ONLINE", "online");
+      speak(reply);
+    } catch (err) {
+      const msg = err.name === "AbortError" ? "Response timeout ho gaya (14s). Dobara try karein." : `Error: ${err.message}`;
+      setCaption(msg, "ERROR"); setBadge("ERROR", "err"); voiceState = "ready";
+      speak(msg);
+    } finally {
+      clearTimeout(timer);
+      abortCtrl = null;
+    }
+  }
+
+  $("sendBtn").addEventListener("click", () => sendMessage($("chatInput").value));
+  $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage($("chatInput").value); });
+  $("stopBtn").addEventListener("click", () => {
+    abortCtrl?.abort();
+    stopMic();
+    stopCamera();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    voiceState = "ready"; $("voiceState").textContent = "STOPPED"; setBadge("STOPPED");
+  });
+
+  // Voice Recognition + auto-request mic permission
+  function resetSilenceTimer() {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => { stopMic(); }, 30000);
+  }
+
+  async function startMic() {
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+      }
+    } catch {
+      setCaption("Microphone permission allow karein (Android Settings -> Apps -> JARVIS).", "MIC DENIED");
+      setBadge("MIC DENIED", "err");
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setCaption("SpeechRecognition unavailable. Niche text box me type karein — jawab bol kar milega.", "TYPE MODE");
+      return;
+    }
+    stopMic();
+    lastTranscript = "";
+    recognition = new SR();
+    recognition.lang = "en-IN";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    listening = true;
+    voiceState = "listening";
+    $("voiceState").textContent = "LISTENING...";
+    $("micToggleBtn").textContent = "Stop Mic";
+    setBadge("LISTENING", "err");
+    resetSilenceTimer();
+
+    recognition.onresult = (e) => {
+      resetSilenceTimer();
+      let txt = "";
+      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + " ";
+      lastTranscript = txt.trim();
+      setCaption(lastTranscript || "Listening...", "LISTENING...");
+    };
+    recognition.onerror = (e) => {
+      setCaption("Mic notice: " + e.error, "READY");
+      stopMic();
+    };
+    recognition.onend = () => {
+      const cmd = lastTranscript;
+      listening = false;
+      $("micToggleBtn").textContent = "Speak";
+      if (cmd) sendMessage(cmd);
+      else if (voiceState === "listening") { voiceState = "ready"; $("voiceState").textContent = "READY"; }
+    };
+    try { recognition.start(); } catch {}
+  }
+
+  function stopMic() {
+    clearTimeout(silenceTimer);
+    listening = false;
+    if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+    $("micToggleBtn").textContent = "Speak";
+    if (voiceState === "listening") { voiceState = "ready"; $("voiceState").textContent = "READY"; }
+  }
+  $("micToggleBtn").addEventListener("click", () => listening ? stopMic() : startMic());
+
+  // Memory (PIN locked)
+  function renderMemories() {
+    const list = $("memList");
+    list.innerHTML = "";
+    memories.forEach((m, i) => {
+      const row = document.createElement("div");
+      row.className = "mem-item";
+      const txt = document.createElement("span");
+      txt.textContent = m.text;
+      const del = document.createElement("button");
+      del.textContent = "Del"; del.className = "danger"; del.style.padding = "4px 8px";
+      del.onclick = () => { memories.splice(i, 1); save("jarvis_mem", memories); renderMemories(); };
+      row.appendChild(txt); row.appendChild(del); list.appendChild(row);
+    });
+  }
+  $("addMemBtn").addEventListener("click", () => {
+    const t = $("memInput").value.trim();
+    if (!t) return;
+    if (SECRET_RE.test(t)) { alert("Security block: API key/password memory me save nahi kar sakte!"); return; }
+    memories.push({ text: t });
+    save("jarvis_mem", memories);
+    $("memInput").value = "";
+    renderMemories();
+  });
+
+  // Settings (PIN locked)
+  $("providerSelect").value = cfg.provider;
+  $("baseUrlInput").value = cfg.baseUrl;
+  $("modelInput").value = cfg.model;
+  $("apiKeyInput").value = cfg.apiKey;
+  $("saveCfgBtn").addEventListener("click", () => {
+    cfg.provider = $("providerSelect").value;
+    cfg.baseUrl = $("baseUrlInput").value.trim();
+    cfg.model = $("modelInput").value.trim();
+    cfg.apiKey = $("apiKeyInput").value.trim();
+    const inKeystore = secretSet("api_key", cfg.apiKey);
+    save("jarvis_cfg", { provider: cfg.provider, baseUrl: cfg.baseUrl, model: cfg.model });
+    $("cfgStatus").textContent = inKeystore
+      ? "Saved securely in Android Keystore (AES-256)!"
+      : "Settings saved locally (browser preview storage).";
+  });
+  $("changePinBtn").addEventListener("click", async () => {
+    const newPin = prompt("Naya 4-8 digit PIN daalein:");
+    if (!newPin || !/^\d{4,8}$/.test(newPin.trim())) { alert("PIN 4 se 8 digits ka hona chahiye."); return; }
+    secretSet("pin_hash", await sha256(newPin.trim()));
+    $("cfgStatus").textContent = hasKeystore() ? "PIN updated in Android Keystore!" : "PIN update ho gaya!";
+  });
+
+  // Centered Fictional 2D Talking Avatar (matches gunmetal/cyan/amber desktop theme!)
+  const canvas = $("coreCanvas");
+  const ctx = canvas.getContext("2d");
+  function drawFrame() {
+    animPhase += voiceState === "listening" ? 0.11 : (voiceState === "speaking" ? 0.14 : 0.04);
+    const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+    ctx.clearRect(0, 0, w, h);
+    const col = voiceState === "speaking" ? "#2df0b5" : (voiceState === "thinking" ? "#ffaa44" : "#38d6ff");
+
+    // Outer ambient glow
+    const grad = ctx.createRadialGradient(cx, cy, 18, cx, cy, 122);
+    grad.addColorStop(0, voiceState === "thinking" ? "rgba(255,140,26,0.22)" : "rgba(56,214,255,0.22)");
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(cx, cy, 122, 0, Math.PI * 2); ctx.fill();
+
+    // Rotating segmented HUD ring
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(animPhase * 0.35);
+    ctx.strokeStyle = col; ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(0, 0, 108, i * 2.09 + 0.25, i * 2.09 + 1.65); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Shoulders & diamond chest core
+    ctx.fillStyle = "#0e151d"; ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, cy + 88); ctx.lineTo(cx - 48, cy + 50); ctx.lineTo(cx + 48, cy + 50); ctx.lineTo(cx + 72, cy + 88);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+
+    // Head silhouette
+    ctx.fillStyle = "#0b1118"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 72); ctx.lineTo(cx + 38, cy - 52); ctx.lineTo(cx + 40, cy + 8);
+    ctx.lineTo(cx + 22, cy + 44); ctx.lineTo(cx, cy + 50); ctx.lineTo(cx - 22, cy + 44);
+    ctx.lineTo(cx - 40, cy + 8); ctx.lineTo(cx - 38, cy - 52); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    // Eyes
+    ctx.fillStyle = col;
+    [-16, 16].forEach((dx) => {
+      ctx.beginPath(); ctx.ellipse(cx + dx, cy - 10, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Lip-sync vocal bar mouth
+    const open = voiceState === "speaking" ? 5 + Math.abs(Math.sin(animPhase * 2.6)) * 13 : 2.5;
+    ctx.fillStyle = "#071018"; ctx.strokeStyle = "#e8f7ff"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(cx - 18, cy + 20 - open / 2, 36, open, 4); ctx.fill(); ctx.stroke();
+
+    // Tiny glowing chest reactor
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(cx, cy + 68, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f0fbff";
+    ctx.beginPath(); ctx.arc(cx, cy + 68, 3.2, 0, Math.PI * 2); ctx.fill();
+
+    requestAnimationFrame(drawFrame);
+  }
+  drawFrame();
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>

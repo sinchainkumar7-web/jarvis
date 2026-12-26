@@ -1,0 +1,10 @@
+{
+  "id": "quick_math",
+  "name": "Quick Math & Unit Converter",
+  "version": "1.0.0",
+  "publisher": "JARVIS Local Built-In",
+  "description": "100% offline safe calculator (AST-based, no eval) and basic unit converter (km/m, C/F, GB/MB).",
+  "entry": "plugin.py",
+  "permissions": [],
+  "sample_input": "25 * 4 + 12"
+}
